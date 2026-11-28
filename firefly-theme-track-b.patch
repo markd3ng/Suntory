@@ -1,0 +1,2105 @@
+diff --git a/astro.config.mjs b/astro.config.mjs
+index 9a203208..a351efb6 100644
+--- a/astro.config.mjs
++++ b/astro.config.mjs
+@@ -1,396 +1,3 @@
+-import { setMaxListeners } from "node:events";
+-import cloudflare from "@astrojs/cloudflare";
+-import { unified } from "@astrojs/markdown-remark";
+-import mdx from "@astrojs/mdx";
+-import sitemap from "@astrojs/sitemap";
+-import svelte from "@astrojs/svelte";
+-import { pluginCollapsibleSections } from "@expressive-code/plugin-collapsible-sections";
+-import { pluginLineNumbers } from "@expressive-code/plugin-line-numbers";
+-import swup from "@swup/astro";
+-import tailwindcss from "@tailwindcss/vite";
+-import { defineConfig, fontProviders } from "astro/config";
+-import expressiveCode from "astro-expressive-code";
+-import icon from "astro-icon";
+-import { pluginLanguageLogo } from "ec-lang-logo"; /* Language Logo */
+-import { pluginCollapsible } from "expressive-code-collapsible"; /* Collapsible */
+-import { pluginLanguageBadge } from "expressive-code-language-badge"; /* Language Badge */
+-import "katex/dist/contrib/mhchem.mjs"; // 加载 mhchem 扩展
+-import rehypeAutolinkHeadings from "rehype-autolink-headings";
+-import rehypeCallouts from "rehype-callouts";
+-import rehypeCodeGroup from "rehype-code-group"; /* Tab 代码块 */
+-import { fullEmojiResolver } from "rehype-code-group/emoji";
+-import remarkPackageManagers from "rehype-code-group/package-managers";
+-import remarkCodeGroup from "rehype-code-group/remark";
+-import rehypeComponents from "rehype-components"; /* Render the custom directive content */
+-import rehypeKatex from "rehype-katex";
+-import rehypeSlug from "rehype-slug";
+-import remarkAdmonitionToBlockquoteCallout from "remark-admonition-to-blockquote-callout";
+-import remarkDirective from "remark-directive"; /* Handle directives */
+-import remarkMath from "remark-math";
+-import remarkSectionize from "remark-sectionize";
+-import {
+-	commentConfig,
+-	dynamicConfig,
+-	expressiveCodeConfig,
+-	fontConfig,
+-	fontsList,
+-	mermaidConfig,
+-	plantumlConfig,
+-	siteConfig,
+-} from "./src/config";
+-import I18nKey from "./src/i18n/i18nKey";
+-import { i18n } from "./src/i18n/translation";
+-import { GithubCardComponent } from "./src/plugins/rehype-component-github-card.mjs";
+-import { rehypeDiagramPanZoom } from "./src/plugins/rehype-diagram-panzoom.mjs";
+-import rehypeEmailProtection from "./src/plugins/rehype-email-protection.mjs";
+-import rehypeExternalLinks from "./src/plugins/rehype-external-links.mjs";
+-import rehypeFigure from "./src/plugins/rehype-figure.mjs";
+-import rehypeImageReferrerPolicy from "./src/plugins/rehype-image-referrerpolicy.mjs";
+-import { rehypeMermaid } from "./src/plugins/rehype-mermaid.mjs";
+-import { rehypePlantuml } from "./src/plugins/rehype-plantuml.mjs";
+-import { parseDirectiveNode } from "./src/plugins/remark-directive-rehype.js";
+-import { remarkExcerpt } from "./src/plugins/remark-excerpt.js";
+-import { remarkImageGrid } from "./src/plugins/remark-image-grid.js";
+-import { remarkMermaid } from "./src/plugins/remark-mermaid.js";
+-import { remarkPlantuml } from "./src/plugins/remark-plantuml.js";
+-import { remarkReadingTime } from "./src/plugins/remark-reading-time.mjs";
+-import { remarkWikiLink } from "./src/plugins/remark-wiki-link.js";
+-import { collectUsedFontCssVars } from "./src/utils/fontHelper";
++import { createFireflyConfig } from "./firefly.config.mjs";
+ 
+-if (process.env.NODE_ENV === "development") {
+-	setMaxListeners(20);
+-}
+-
+-const adapter = process.env.CF_WORKERS
+-	? cloudflare({
+-			prerenderEnvironment: "node",
+-		})
+-	: undefined;
+-
+-// https://astro.build/config
+-export default defineConfig({
+-	site: siteConfig.site_url,
+-
+-	base: "/",
+-	trailingSlash: "always",
+-
+-	// 字体配置 - 只加载实际使用的字体，跳过未引用的以加快构建
+-	fonts: (() => {
+-		// 禁用字体功能时直接返回空数组，跳过 Astro Font API 集成
+-		if (!fontConfig.enable) return [];
+-
+-		const used = collectUsedFontCssVars(fontConfig);
+-		return fontsList
+-			.filter((f) => used.has(f.cssVariable))
+-			.map((f) => {
+-				let provider;
+-				switch (f.provider) {
+-					case "google":
+-						provider = fontProviders.google();
+-						break;
+-					case "fontsource":
+-						provider = fontProviders.fontsource();
+-						break;
+-					case "local":
+-						provider = fontProviders.local();
+-						break;
+-					case "bunny":
+-						provider = fontProviders.bunny();
+-						break;
+-					case "fontshare":
+-						provider = fontProviders.fontshare();
+-						break;
+-					case "npm":
+-						provider = fontProviders.npm();
+-						break;
+-					default:
+-						provider = f.provider;
+-				}
+-				return { ...f, provider };
+-			});
+-	})(),
+-
+-	adapter,
+-
+-	// 图像优化配置
+-	image: {
+-		// 组件可自行传入 layout/widths；这里只控制 Markdown 正文图片
+-		layout: "none",
+-	},
+-
+-	integrations: [
+-		swup({
+-			theme: false,
+-			animationClass: "transition-swup-", // see https://swup.js.org/options/#animationselector
+-			// the default value `transition-` cause transition delay
+-			// when the Tailwind class `transition-all` is used
+-			containers: [
+-				"#banner-overlay-container",
+-				"#banner-dim-container",
+-				"#swup-container",
+-				"#left-sidebar-dynamic",
+-				"#right-sidebar-dynamic",
+-				"#floating-toc-wrapper",
+-			],
+-			smoothScrolling: false,
+-			cache: true,
+-			preload: {
+-				hover: true,
+-				visible: true,
+-			},
+-			accessibility: true,
+-			updateHead: true,
+-			updateBodyClass: false,
+-			globalInstance: true,
+-			// 滚动相关配置优化
+-			resolveUrl: (url) => url,
+-			animateHistoryBrowsing: false,
+-			skipPopStateHandling: (event) => {
+-				// 跳过锚点链接的处理，让浏览器原生处理
+-				return event.state?.url?.includes("#");
+-			},
+-		}),
+-		icon({
+-			include: {
+-				"material-symbols": ["*"],
+-				"fa7-brands": ["*"],
+-				"fa7-regular": ["*"],
+-				"fa7-solid": ["*"],
+-				"simple-icons": ["*"],
+-				mdi: ["*"],
+-				mingcute: ["*"],
+-			},
+-		}),
+-		expressiveCode({
+-			themes: [expressiveCodeConfig.darkTheme, expressiveCodeConfig.lightTheme],
+-			useDarkModeMediaQuery: false,
+-			themeCssSelector: (theme) => `[data-theme='${theme.name}']`,
+-			plugins: [
+-				// pluginLanguageBadge 配置 - 从expressiveCodeConfig读取设置
+-				...(expressiveCodeConfig.pluginLanguageBadge?.enable === true
+-					? [pluginLanguageBadge()]
+-					: []),
+-				// pluginLanguageLogo 配置 - 从expressiveCodeConfig读取设置
+-				...(expressiveCodeConfig.pluginLanguageLogo?.enable === true
+-					? [
+-							pluginLanguageLogo({
+-								color: expressiveCodeConfig.pluginLanguageLogo.color ?? "mono",
+-								excludedLangs:
+-									expressiveCodeConfig.pluginLanguageLogo.excludedLangs ?? [],
+-							}),
+-						]
+-					: []),
+-				pluginCollapsibleSections(),
+-				pluginLineNumbers(),
+-				// pluginCollapsible 配置 - 从expressiveCodeConfig读取设置，使用i18n文本
+-				...(expressiveCodeConfig.pluginCollapsible?.enable === true
+-					? [
+-							pluginCollapsible({
+-								lineThreshold:
+-									expressiveCodeConfig.pluginCollapsible.lineThreshold || 15,
+-								previewLines:
+-									expressiveCodeConfig.pluginCollapsible.previewLines || 8,
+-								defaultCollapsed:
+-									expressiveCodeConfig.pluginCollapsible.defaultCollapsed ??
+-									true,
+-								expandButtonText: i18n(I18nKey.codeCollapsibleShowMore),
+-								collapseButtonText: i18n(I18nKey.codeCollapsibleShowLess),
+-								expandedAnnouncement: i18n(I18nKey.codeCollapsibleExpanded),
+-								collapsedAnnouncement: i18n(I18nKey.codeCollapsibleCollapsed),
+-							}),
+-						]
+-					: []),
+-			],
+-			defaultProps: {
+-				wrap: false,
+-				overridesByLang: {
+-					shellsession: {
+-						showLineNumbers: false,
+-					},
+-				},
+-			},
+-			styleOverrides: {
+-				borderRadius: "0.75rem",
+-				codeFontSize: "0.875rem",
+-				codeFontFamily:
+-					"var(--font-code, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace)",
+-				codeLineHeight: "1.5rem",
+-				frames: {},
+-				textMarkers: {
+-					delHue: 0,
+-					insHue: 180,
+-					markHue: 250,
+-				},
+-				languageBadge: {
+-					fontSize: "0.75rem",
+-					fontWeight: "bold",
+-					borderRadius: "0.25rem",
+-					opacity: "1",
+-					borderWidth: "0px",
+-					borderColor: "transparent",
+-				},
+-			},
+-			frames: {
+-				// 保留原生复制按钮，外观由 src/styles/expressive-code.css 覆盖成主题风格
+-				showCopyToClipboardButton: true,
+-			},
+-		}),
+-		svelte(),
+-		sitemap({
+-			filter: (page) => {
+-				// 根据页面开关配置过滤sitemap
+-				const url = new URL(page);
+-				const pathname = url.pathname;
+-				if (pathname === "/dynamic/" && !siteConfig.pages.dynamic) {
+-					return false;
+-				}
+-				if (pathname.startsWith("/gallery/") && !siteConfig.pages.gallery) {
+-					return false;
+-				}
+-				if (pathname === "/friends/" && !siteConfig.pages.friends) {
+-					return false;
+-				}
+-				if (pathname === "/guestbook/" && !siteConfig.pages.guestbook) {
+-					return false;
+-				}
+-				if (pathname === "/booknav/" && !siteConfig.pages.booknav) {
+-					return false;
+-				}
+-				if (pathname === "/bilibili/" && !siteConfig.pages.bilibili) {
+-					return false;
+-				}
+-				if (pathname === "/bangumi/" && !siteConfig.pages.bangumi) {
+-					return false;
+-				}
+-				if (pathname === "/vndb/" && !siteConfig.pages.vndb) {
+-					return false;
+-				}
+-				if (pathname === "/myanimelist/" && !siteConfig.pages.mal) {
+-					return false;
+-				}
+-				// 动态页评论嵌入页：评论关闭时重定向到 /404/，不应进 sitemap
+-				if (
+-					pathname === "/dynamic/comments/" &&
+-					(dynamicConfig.showComment === false ||
+-						!commentConfig.type ||
+-						commentConfig.type === "none")
+-				) {
+-					return false;
+-				}
+-				if (pathname === "/sponsor/" && !siteConfig.pages.sponsor) {
+-					return false;
+-				}
+-				return true;
+-			},
+-		}),
+-		mdx(),
+-	],
+-	markdown: {
+-		processor: unified({
+-			remarkPlugins: [
+-				remarkPackageManagers,
+-				remarkCodeGroup,
+-				...(siteConfig.post.rehypeCallouts.enablePythonMarkdownAdmonitions !==
+-				false
+-					? [remarkAdmonitionToBlockquoteCallout]
+-					: []),
+-				remarkMath,
+-				remarkReadingTime,
+-				remarkWikiLink,
+-				remarkImageGrid,
+-				remarkExcerpt,
+-				remarkDirective,
+-				remarkSectionize,
+-				parseDirectiveNode,
+-				remarkMermaid,
+-				[remarkPlantuml, plantumlConfig],
+-			],
+-			rehypePlugins: [
+-				rehypeKatex,
+-				[rehypeCallouts, { theme: siteConfig.post.rehypeCallouts.theme }],
+-				rehypeSlug,
+-				[rehypeCodeGroup, { assets: "none", labelResolver: fullEmojiResolver }],
+-				[rehypeMermaid, mermaidConfig],
+-				rehypePlantuml,
+-				rehypeDiagramPanZoom,
+-				rehypeFigure,
+-				[
+-					rehypeImageReferrerPolicy,
+-					{ domains: siteConfig.imageOptimization?.noReferrerDomains || [] },
+-				],
+-				[rehypeExternalLinks, { siteUrl: siteConfig.site_url }],
+-				[rehypeEmailProtection, { method: "base64" }], // 邮箱保护插件，支持 'base64' 或 'rot13'
+-				[
+-					rehypeComponents,
+-					{
+-						components: {
+-							github: GithubCardComponent,
+-						},
+-					},
+-				],
+-				[
+-					rehypeAutolinkHeadings,
+-					{
+-						behavior: "append",
+-						properties: {
+-							className: ["anchor"],
+-						},
+-						content: {
+-							type: "element",
+-							tagName: "span",
+-							properties: {
+-								className: ["anchor-icon"],
+-								"data-pagefind-ignore": true,
+-							},
+-							children: [
+-								{
+-									type: "text",
+-									value: "#",
+-								},
+-							],
+-						},
+-					},
+-				],
+-			],
+-		}),
+-	},
+-	vite: {
+-		plugins: [tailwindcss()],
+-		server: {
+-			watch: {
+-				ignored: ["**/package/**", "**/Firefly-docs/**"],
+-			},
+-		},
+-		resolve: {
+-			alias: {
+-				"@rehype-callouts-theme": `rehype-callouts/theme/${siteConfig.post.rehypeCallouts.theme}`,
+-			},
+-		},
+-		build: {
+-			minify: "esbuild",
+-			esbuildOptions: {
+-				minify: true,
+-				// 删除 debugger 语句；console.log / console.debug 无副作用，未使用返回值时会被 dead code elimination 移除，
+-				// console.warn / console.error 保留，确保生产环境出错时仍有日志可查
+-				drop: ["debugger"],
+-				pure: ["console.log", "console.debug"],
+-			},
+-			rollupOptions: {
+-				onwarn(warning, warn) {
+-					// temporarily suppress this warning
+-					if (
+-						warning.message.includes("is dynamically imported by") &&
+-						warning.message.includes("but also statically imported by")
+-					) {
+-						return;
+-					}
+-					warn(warning);
+-				},
+-			},
+-			// CSS 优化
+-			cssCodeSplit: true,
+-			cssMinify: "esbuild",
+-			assetsInlineLimit: 4096,
+-		},
+-	},
+-});
++export default createFireflyConfig();
+diff --git a/firefly.config.mjs b/firefly.config.mjs
+new file mode 100644
+index 00000000..219535e4
+--- /dev/null
++++ b/firefly.config.mjs
+@@ -0,0 +1,408 @@
++import { setMaxListeners } from "node:events";
++import { createRequire } from "node:module";
++import { dirname } from "node:path";
++import cloudflare from "@astrojs/cloudflare";
++import { unified } from "@astrojs/markdown-remark";
++import mdx from "@astrojs/mdx";
++import sitemap from "@astrojs/sitemap";
++import svelte from "@astrojs/svelte";
++import { pluginCollapsibleSections } from "@expressive-code/plugin-collapsible-sections";
++import { pluginLineNumbers } from "@expressive-code/plugin-line-numbers";
++import swup from "@swup/astro";
++import tailwindcss from "@tailwindcss/vite";
++import { defineConfig, fontProviders } from "astro/config";
++import expressiveCode from "astro-expressive-code";
++import icon from "astro-icon";
++import { pluginLanguageLogo } from "ec-lang-logo"; /* Language Logo */
++import { pluginCollapsible } from "expressive-code-collapsible"; /* Collapsible */
++import { pluginLanguageBadge } from "expressive-code-language-badge"; /* Language Badge */
++import "katex/dist/contrib/mhchem.mjs"; // 加载 mhchem 扩展
++import rehypeAutolinkHeadings from "rehype-autolink-headings";
++import rehypeCallouts from "rehype-callouts";
++import rehypeCodeGroup from "rehype-code-group"; /* Tab 代码块 */
++import { fullEmojiResolver } from "rehype-code-group/emoji";
++import remarkPackageManagers from "rehype-code-group/package-managers";
++import remarkCodeGroup from "rehype-code-group/remark";
++import rehypeComponents from "rehype-components"; /* Render the custom directive content */
++import rehypeKatex from "rehype-katex";
++import rehypeSlug from "rehype-slug";
++import remarkAdmonitionToBlockquoteCallout from "remark-admonition-to-blockquote-callout";
++import remarkDirective from "remark-directive"; /* Handle directives */
++import remarkMath from "remark-math";
++import remarkSectionize from "remark-sectionize";
++import {
++	commentConfig,
++	dynamicConfig,
++	expressiveCodeConfig,
++	fontConfig,
++	fontsList,
++	mermaidConfig,
++	plantumlConfig,
++	siteConfig as defaultSiteConfig,
++} from "./src/config";
++import I18nKey from "./src/i18n/i18nKey";
++import { i18n } from "./src/i18n/translation";
++import { GithubCardComponent } from "./src/plugins/rehype-component-github-card.mjs";
++import { rehypeDiagramPanZoom } from "./src/plugins/rehype-diagram-panzoom.mjs";
++import rehypeEmailProtection from "./src/plugins/rehype-email-protection.mjs";
++import rehypeExternalLinks from "./src/plugins/rehype-external-links.mjs";
++import rehypeFigure from "./src/plugins/rehype-figure.mjs";
++import rehypeImageReferrerPolicy from "./src/plugins/rehype-image-referrerpolicy.mjs";
++import { rehypeMermaid } from "./src/plugins/rehype-mermaid.mjs";
++import { rehypePlantuml } from "./src/plugins/rehype-plantuml.mjs";
++import { parseDirectiveNode } from "./src/plugins/remark-directive-rehype.js";
++import { remarkExcerpt } from "./src/plugins/remark-excerpt.js";
++import { remarkImageGrid } from "./src/plugins/remark-image-grid.js";
++import { remarkMermaid } from "./src/plugins/remark-mermaid.js";
++import { remarkPlantuml } from "./src/plugins/remark-plantuml.js";
++import { remarkReadingTime } from "./src/plugins/remark-reading-time.mjs";
++import { remarkWikiLink } from "./src/plugins/remark-wiki-link.js";
++import { collectUsedFontCssVars } from "./src/utils/fontHelper";
++
++if (process.env.NODE_ENV === "development") {
++	setMaxListeners(20);
++}
++
++const adapter = process.env.CF_WORKERS
++	? cloudflare({
++			prerenderEnvironment: "node",
++		})
++	: undefined;
++
++// https://astro.build/config
++export function createFireflyConfig({ site, siteMode = false } = {}) {
++const siteConfig = { ...defaultSiteConfig, ...site };
++return defineConfig({
++	site: siteConfig.site_url,
++
++	base: "/",
++	trailingSlash: "always",
++
++	// 字体配置 - 只加载实际使用的字体，跳过未引用的以加快构建
++	fonts: (() => {
++		// 禁用字体功能时直接返回空数组，跳过 Astro Font API 集成
++		if (!fontConfig.enable) return [];
++
++		const used = collectUsedFontCssVars(fontConfig);
++		return fontsList
++			.filter((f) => used.has(f.cssVariable))
++			.map((f) => {
++				let provider;
++				switch (f.provider) {
++					case "google":
++						provider = fontProviders.google();
++						break;
++					case "fontsource":
++						provider = fontProviders.fontsource();
++						break;
++					case "local":
++						provider = fontProviders.local();
++						break;
++					case "bunny":
++						provider = fontProviders.bunny();
++						break;
++					case "fontshare":
++						provider = fontProviders.fontshare();
++						break;
++					case "npm":
++						provider = fontProviders.npm();
++						break;
++					default:
++						provider = f.provider;
++				}
++				return { ...f, provider };
++			});
++	})(),
++
++	adapter,
++
++	// 图像优化配置
++	image: {
++		// 组件可自行传入 layout/widths；这里只控制 Markdown 正文图片
++		layout: "none",
++	},
++
++	integrations: [
++		swup({
++			theme: false,
++			animationClass: "transition-swup-", // see https://swup.js.org/options/#animationselector
++			// the default value `transition-` cause transition delay
++			// when the Tailwind class `transition-all` is used
++			containers: [
++				"#banner-overlay-container",
++				"#banner-dim-container",
++				"#swup-container",
++				"#left-sidebar-dynamic",
++				"#right-sidebar-dynamic",
++				"#floating-toc-wrapper",
++			],
++			smoothScrolling: false,
++			cache: true,
++			preload: {
++				hover: true,
++				visible: true,
++			},
++			accessibility: true,
++			updateHead: true,
++			updateBodyClass: false,
++			globalInstance: true,
++			// 滚动相关配置优化
++			resolveUrl: (url) => url,
++			animateHistoryBrowsing: false,
++			skipPopStateHandling: (event) => {
++				// 跳过锚点链接的处理，让浏览器原生处理
++				return event.state?.url?.includes("#");
++			},
++		}),
++		icon({
++			...(siteMode ? { iconDir: new URL("./src/icons", import.meta.url).pathname } : {}),
++			include: {
++				"material-symbols": ["*"],
++				"fa7-brands": ["*"],
++				"fa7-regular": ["*"],
++				"fa7-solid": ["*"],
++				"simple-icons": ["*"],
++				mdi: ["*"],
++				mingcute: ["*"],
++			},
++		}),
++		expressiveCode({
++			themes: [expressiveCodeConfig.darkTheme, expressiveCodeConfig.lightTheme],
++			useDarkModeMediaQuery: false,
++			themeCssSelector: (theme) => `[data-theme='${theme.name}']`,
++			plugins: [
++				// pluginLanguageBadge 配置 - 从expressiveCodeConfig读取设置
++				...(expressiveCodeConfig.pluginLanguageBadge?.enable === true
++					? [pluginLanguageBadge()]
++					: []),
++				// pluginLanguageLogo 配置 - 从expressiveCodeConfig读取设置
++				...(expressiveCodeConfig.pluginLanguageLogo?.enable === true
++					? [
++							pluginLanguageLogo({
++								color: expressiveCodeConfig.pluginLanguageLogo.color ?? "mono",
++								excludedLangs:
++									expressiveCodeConfig.pluginLanguageLogo.excludedLangs ?? [],
++							}),
++						]
++					: []),
++				pluginCollapsibleSections(),
++				pluginLineNumbers(),
++				// pluginCollapsible 配置 - 从expressiveCodeConfig读取设置，使用i18n文本
++				...(expressiveCodeConfig.pluginCollapsible?.enable === true
++					? [
++							pluginCollapsible({
++								lineThreshold:
++									expressiveCodeConfig.pluginCollapsible.lineThreshold || 15,
++								previewLines:
++									expressiveCodeConfig.pluginCollapsible.previewLines || 8,
++								defaultCollapsed:
++									expressiveCodeConfig.pluginCollapsible.defaultCollapsed ??
++									true,
++								expandButtonText: i18n(I18nKey.codeCollapsibleShowMore),
++								collapseButtonText: i18n(I18nKey.codeCollapsibleShowLess),
++								expandedAnnouncement: i18n(I18nKey.codeCollapsibleExpanded),
++								collapsedAnnouncement: i18n(I18nKey.codeCollapsibleCollapsed),
++							}),
++						]
++					: []),
++			],
++			defaultProps: {
++				wrap: false,
++				overridesByLang: {
++					shellsession: {
++						showLineNumbers: false,
++					},
++				},
++			},
++			styleOverrides: {
++				borderRadius: "0.75rem",
++				codeFontSize: "0.875rem",
++				codeFontFamily:
++					"var(--font-code, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace)",
++				codeLineHeight: "1.5rem",
++				frames: {},
++				textMarkers: {
++					delHue: 0,
++					insHue: 180,
++					markHue: 250,
++				},
++				languageBadge: {
++					fontSize: "0.75rem",
++					fontWeight: "bold",
++					borderRadius: "0.25rem",
++					opacity: "1",
++					borderWidth: "0px",
++					borderColor: "transparent",
++				},
++			},
++			frames: {
++				// 保留原生复制按钮，外观由 src/styles/expressive-code.css 覆盖成主题风格
++				showCopyToClipboardButton: true,
++			},
++		}),
++		svelte(siteMode ? { configFile: new URL("./svelte.config.js", import.meta.url).pathname } : undefined),
++		sitemap({
++			filter: (page) => {
++				// 根据页面开关配置过滤sitemap
++				const url = new URL(page);
++				const pathname = url.pathname;
++				if (pathname === "/dynamic/" && !siteConfig.pages.dynamic) {
++					return false;
++				}
++				if (pathname.startsWith("/gallery/") && !siteConfig.pages.gallery) {
++					return false;
++				}
++				if (pathname === "/friends/" && !siteConfig.pages.friends) {
++					return false;
++				}
++				if (pathname === "/guestbook/" && !siteConfig.pages.guestbook) {
++					return false;
++				}
++				if (pathname === "/booknav/" && !siteConfig.pages.booknav) {
++					return false;
++				}
++				if (pathname === "/bilibili/" && !siteConfig.pages.bilibili) {
++					return false;
++				}
++				if (pathname === "/bangumi/" && !siteConfig.pages.bangumi) {
++					return false;
++				}
++				if (pathname === "/vndb/" && !siteConfig.pages.vndb) {
++					return false;
++				}
++				if (pathname === "/myanimelist/" && !siteConfig.pages.mal) {
++					return false;
++				}
++				// 动态页评论嵌入页：评论关闭时重定向到 /404/，不应进 sitemap
++				if (
++					pathname === "/dynamic/comments/" &&
++					(dynamicConfig.showComment === false ||
++						!commentConfig.type ||
++						commentConfig.type === "none")
++				) {
++					return false;
++				}
++				if (pathname === "/sponsor/" && !siteConfig.pages.sponsor) {
++					return false;
++				}
++				return true;
++			},
++		}),
++		mdx(),
++	],
++	markdown: {
++		processor: unified({
++			remarkPlugins: [
++				remarkPackageManagers,
++				remarkCodeGroup,
++				...(siteConfig.post.rehypeCallouts.enablePythonMarkdownAdmonitions !==
++				false
++					? [remarkAdmonitionToBlockquoteCallout]
++					: []),
++				remarkMath,
++				remarkReadingTime,
++				remarkWikiLink,
++				remarkImageGrid,
++				remarkExcerpt,
++				remarkDirective,
++				remarkSectionize,
++				parseDirectiveNode,
++				remarkMermaid,
++				[remarkPlantuml, plantumlConfig],
++			],
++			rehypePlugins: [
++				rehypeKatex,
++				[rehypeCallouts, { theme: siteConfig.post.rehypeCallouts.theme }],
++				rehypeSlug,
++				[rehypeCodeGroup, { assets: "none", labelResolver: fullEmojiResolver }],
++				[rehypeMermaid, mermaidConfig],
++				rehypePlantuml,
++				rehypeDiagramPanZoom,
++				rehypeFigure,
++				[
++					rehypeImageReferrerPolicy,
++					{ domains: siteConfig.imageOptimization?.noReferrerDomains || [] },
++				],
++				[rehypeExternalLinks, { siteUrl: siteConfig.site_url }],
++				[rehypeEmailProtection, { method: "base64" }], // 邮箱保护插件，支持 'base64' 或 'rot13'
++				[
++					rehypeComponents,
++					{
++						components: {
++							github: GithubCardComponent,
++						},
++					},
++				],
++				[
++					rehypeAutolinkHeadings,
++					{
++						behavior: "append",
++						properties: {
++							className: ["anchor"],
++						},
++						content: {
++							type: "element",
++							tagName: "span",
++							properties: {
++								className: ["anchor-icon"],
++								"data-pagefind-ignore": true,
++							},
++							children: [
++								{
++									type: "text",
++									value: "#",
++								},
++							],
++						},
++					},
++				],
++			],
++		}),
++	},
++	vite: {
++		define: {
++			__FIREFLY_OG_FONT_DIR__: JSON.stringify(
++				dirname(createRequire(import.meta.url).resolve("@fontsource-variable/noto-sans-sc/unicode.json")),
++			),
++			__FIREFLY_OG_RENDERER__: JSON.stringify(import.meta.resolve("takumi-js/response")),
++		},
++		plugins: [tailwindcss()],
++		server: {
++			watch: {
++				ignored: ["**/package/**", "**/Firefly-docs/**"],
++			},
++		},
++		resolve: {
++			alias: {
++				"@rehype-callouts-theme": `rehype-callouts/theme/${siteConfig.post.rehypeCallouts.theme}`,
++			},
++		},
++		build: {
++			minify: "esbuild",
++			esbuildOptions: {
++				minify: true,
++				// 删除 debugger 语句；console.log / console.debug 无副作用，未使用返回值时会被 dead code elimination 移除，
++				// console.warn / console.error 保留，确保生产环境出错时仍有日志可查
++				drop: ["debugger"],
++				pure: ["console.log", "console.debug"],
++			},
++			rollupOptions: {
++				onwarn(warning, warn) {
++					// temporarily suppress this warning
++					if (
++						warning.message.includes("is dynamically imported by") &&
++						warning.message.includes("but also statically imported by")
++					) {
++						return;
++					}
++					warn(warning);
++				},
++			},
++			// CSS 优化
++			cssCodeSplit: true,
++			cssMinify: "esbuild",
++			assetsInlineLimit: 4096,
++		},
++	},
++});
++}
+diff --git a/package.json b/package.json
+index fd768e8d..2e3d6ea5 100644
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,14 @@
+ {
+   "name": "firefly",
+   "type": "module",
+-  "version": "6.17.0",
++  "version": "6.17.0-track-b.0",
++  "exports": {
++    ".": "./theme.mjs",
++    "./collections": "./src/firefly-collections.ts",
++    "./MainGridLayout.astro": "./src/layouts/MainGridLayout.astro",
++    "./Footer.astro": "./src/components/layout/Footer.astro"
++  },
++  "files": ["theme.mjs", "firefly.config.mjs", "svelte.config.js", "src", "!src/content", "public"],
+   "engines": {
+     "node": ">=22.23.4"
+   },
+@@ -19,7 +26,6 @@
+     "new-post": "node scripts/new-post.js",
+     "format": "biome format --write ./src ./scripts",
+     "lint": "biome check --write ./src ./scripts",
+-    "preinstall": "npx only-allow pnpm",
+     "lqips": "npx tsx scripts/generate-lqips.ts",
+     "github-cards": "npx tsx scripts/generate-github-card-data.ts",
+     "test:code-groups": "playwright test"
+@@ -43,6 +49,8 @@
+     "@iconify-json/material-symbols": "^1.2.101",
+     "@iconify-json/mingcute": "^1.2.10",
+     "@iconify-json/simple-icons": "^1.2.103",
++    "@iconify-json/mdi": "^1.2.3",
++    "@iconify-json/svg-spinners": "^1.2.4",
+     "@iconify/svelte": "^5.2.4",
+     "@iconify/types": "^2.0.0",
+     "@iconify/utils": "^3.1.7",
+@@ -51,6 +59,7 @@
+     "@napi-rs/wasm-runtime": "^1.2.7",
+     "@swup/astro": "^1.8.0",
+     "@tailwindcss/typography": "^0.5.20",
++    "@tailwindcss/vite": "^4.3.5",
+     "@types/hast": "^3.0.5",
+     "@types/mdast": "^4.0.4",
+     "astro": "7.4.13",
+@@ -63,6 +72,8 @@
+     "expressive-code-language-badge": "^1.1.0",
+     "github-slugger": "^2.0.0",
+     "glob": "^13.0.7",
++    "esbuild": "^0.28.2",
++    "pinyin-pro": "^3.29.5",
+     "gray-matter": "^4.0.3",
+     "hast-util-from-html": "^2.1.0",
+     "hastscript": "^9.0.3",
+@@ -75,6 +86,7 @@
+     "qrcode": "^1.5.4",
+     "reading-time": "^1.5.0",
+     "rehype-autolink-headings": "^7.1.0",
++    "rehype-callouts": "^2.2.0",
+     "rehype-code-group": "^2.0.1",
+     "rehype-components": "^0.3.0",
+     "rehype-katex": "^7.0.1",
+@@ -98,17 +110,11 @@
+   "devDependencies": {
+     "@astrojs/ts-plugin": "^1.11.0",
+     "@biomejs/biome": "2.6.8",
+-    "@iconify-json/mdi": "^1.2.3",
+-    "@iconify-json/svg-spinners": "^1.2.4",
+     "@playwright/test": "1.65.1",
+-    "@tailwindcss/vite": "^4.3.5",
+     "@types/qrcode": "^1.5.6",
+     "@types/sanitize-html": "^2.16.2",
+-    "esbuild": "^0.28.2",
+-    "pinyin-pro": "^3.29.5",
+     "postcss-import": "^16.1.1",
+     "postcss-nesting": "^14.0.3",
+-    "rehype-callouts": "^2.2.0",
+     "subset-font": "^2.9.0"
+   }
+ }
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 0b96bafd..b371e096 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -5,5 +5,8 @@ allowBuilds:
+   workerd: true
+ minimumReleaseAgeExclude:
+   - rehype-code-group@2.0.1
++  - '@mermanjs/node-darwin-x64@0.11.0'
++  - '@mermanjs/node-linux-arm64-musl@0.11.0'
++  - '@mermanjs/node-win32-x64-msvc@0.11.0'
+ overrides:
+   katex: "^0.19.1"
+diff --git a/poc/browser.mjs b/poc/browser.mjs
+new file mode 100644
+index 00000000..0a0f4eaa
+--- /dev/null
++++ b/poc/browser.mjs
+@@ -0,0 +1,116 @@
++import assert from 'node:assert/strict';
++import { mkdir } from 'node:fs/promises';
++import { join } from 'node:path';
++import { chromium } from '@playwright/test';
++
++const [base, output, mode] = process.argv.slice(2);
++const request = (path) => fetch(new URL(path, base));
++await mkdir(output, { recursive: true });
++const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
++try {
++  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
++  const home = await page.goto(base);
++  assert.equal(home.status(), 200);
++  await page.waitForFunction(() => window.swup && getComputedStyle(document.documentElement).getPropertyValue('--primary'));
++  assert.match(await page.title(), /Independent Firefly Site/);
++  assert.equal(await page.locator('[data-site-layout="active"]').count(), 1);
++  assert.equal(await page.locator('[data-site-footer="active"] #site-data').count(), 1);
++  assert.equal(await page.locator('.site-footer a[href="https://github.com/CuteLeaf/Firefly"]').count(), 1);
++  const siteRoute = await request('/site-probe/');
++  assert.equal(siteRoute.status, 200);
++  assert.match(await siteRoute.text(), /Independent site route/);
++  const assets = await request('/anime-list.json');
++  assert.deepEqual(await assets.json(), { items: [], trackBAsset: true });
++  await page.screenshot({ path: join(output, `${mode}-home.png`), animations: 'disabled' });
++
++  const link = page.locator('#swup-container a[href="/posts/field/aurora/"]').first();
++  await page.evaluate(() => {
++    window.trackBNodes = [document.querySelector('#swup-container'), document.querySelector('.site-footer')];
++  });
++  await link.click();
++  await page.waitForFunction(() => window.trackBNodes && window.trackBNodes[0] !== document.querySelector('#swup-container') && !!document.querySelector('[data-pagefind-body]'));
++  assert.equal(new URL(page.url()).pathname, '/posts/field/aurora/');
++  assert.equal(await page.evaluate(() => window.trackBNodes[1] === document.querySelector('.site-footer')), true);
++  const swupHead = await page.evaluate(() => ({
++    lang: document.documentElement.lang,
++    canonical: document.querySelector('link[rel="canonical"]')?.href,
++    published: document.querySelector('meta[property="article:published_time"]')?.content,
++  }));
++  console.log(JSON.stringify({ mode, sameDocument: true, retainedFooter: true, replacedContent: true, swupHead }));
++  const directPost = await page.goto(new URL('/posts/field/aurora/', base).href);
++  assert.equal(directPost.status(), 200);
++  // Astro dev canonicalizes against the dev origin; the built site uses config `site`.
++  const canonicalOrigin = mode === 'dev' ? new URL(base).origin : 'https://track-b.example';
++  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${canonicalOrigin}/posts/field/aurora/`);
++  assert.equal(await page.locator('meta[property="article:published_time"]').getAttribute('content'), '2025-05-09T00:00:00.000Z');
++  assert.equal(await page.locator('meta[property="article:modified_time"]').getAttribute('content'), '2025-06-01T00:00:00.000Z');
++  assert.equal(await page.locator('meta[property="article:section"]').getAttribute('content'), 'Field work');
++  assert.deepEqual(await page.locator('meta[property="article:tag"]').evaluateAll((tags) => tags.map((meta) => meta.content)), ['observations', 'optics']);
++  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
++  const series = page.locator('.series-nav');
++  await series.getByRole('button').click();
++  assert.equal(await series.getByRole('button').getAttribute('aria-expanded'), 'true');
++  const seriesRows = await series.locator('ol li').allTextContents();
++  assert.match(seriesRows[0], /Prism Laboratory/);
++  assert.match(seriesRows[1], /Aurora Field Notes/);
++  const postMeta = await (await request('/api/allPostMeta.json')).json();
++  assert.deepEqual(postMeta.find(({ id }) => id === 'manual-id'), {
++    id: 'manual-id', title: 'Prism Laboratory', description: '', published: Date.UTC(2025, 4, 10),
++    publishedDate: '2025-05-10', category: '', password: false,
++  });
++  const mdImage = page.getByAltText('Local Markdown prism');
++  await mdImage.scrollIntoViewIfNeeded();
++  await page.waitForFunction(() => [...document.images].some((image) => image.alt === 'Local Markdown prism' && image.naturalWidth > 0));
++  if (mode !== 'dev') assert.match(await mdImage.getAttribute('src'), /\/_astro\/.+\.webp/);
++  await page.screenshot({ path: join(output, `${mode}-post.png`), animations: 'disabled' });
++
++  const mdx = await page.goto(new URL('/posts/manual-id/', base).href);
++  assert.equal(mdx.status(), 200);
++  assert.equal(await page.locator('[data-mdx-import="active"]').count(), 1);
++  assert.equal(await page.getByAltText('Imported MDX prism').getAttribute('width'), '320');
++  await page.getByAltText('Imported MDX prism').scrollIntoViewIfNeeded();
++  await page.waitForFunction(() => [...document.images].some((image) => image.alt === 'Imported MDX prism' && image.naturalWidth === 320));
++  assert.equal((await request('/posts/field/prism/')).status, 404);
++  const rss = await (await request('/rss.xml')).text();
++  assert.match(rss, /https:\/\/track-b\.example\/posts\/field\/aurora\//);
++  assert.match(rss, /https:\/\/track-b\.example\/posts\/manual-id\//);
++  if (mode !== 'dev') {
++    const og = await request('/og/field/aurora.png');
++    assert.equal(og.status, 200);
++    const png = Buffer.from(await og.arrayBuffer());
++    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
++    assert.ok(png.readUInt32BE(16) > 1 && png.readUInt32BE(20) > 1);
++  }
++  const draft = await request('/posts/draft/');
++  assert.equal(draft.status, mode === 'dev' ? 200 : 404);
++  const search = async (term, namePattern) => {
++    const input = page.locator('#search-input-desktop');
++    const link = page.locator('#search-panel').getByRole('link', { name: namePattern });
++    await input.focus();
++    // Pagefind init is async; refill until the panel resolves a result instead of racing it.
++    for (let attempt = 0; attempt < 20; attempt++) {
++      await input.fill('');
++      await input.fill(term);
++      if (await link.count()) return link.first();
++      await page.waitForTimeout(500);
++    }
++    await link.first().waitFor({ state: 'visible', timeout: 5000 });
++    return link.first();
++  };
++  if (mode !== 'dev') {
++    assert.doesNotMatch(rss, /Private Draft Probe/);
++    await page.goto(new URL('/posts/manual-id/', base).href);
++    assert.equal((await page.locator('html').getAttribute('lang')).toLowerCase(), 'zh-cn');
++    const defaultResult = await search('Prismverifiable', /Prism Laboratory/);
++    assert.match(await defaultResult.innerText(), /Prism Laboratory/);
++    await page.goto(new URL('/posts/field/aurora/', base).href);
++    const result = await search('Auroraverifiable', /Aurora Field Notes/);
++    const resultPath = new URL(await result.getAttribute('href'), page.url()).pathname;
++    assert.equal(resultPath, '/posts/field/aurora/');
++    await page.screenshot({ path: join(output, `${mode}-search.png`), animations: 'disabled' });
++    console.log(JSON.stringify({ navbarSearch: resultPath, indexes: ['zh-cn', 'en'] }));
++  }
++  console.log(JSON.stringify({ mode, markdown: true, mdx: true, overrideMarkers: true, directSeo: true, seriesOrder: true, rss: true, draftStatus: draft.status }));
++} finally {
++  await browser.close();
++}
+diff --git a/poc/inventory.mjs b/poc/inventory.mjs
+new file mode 100644
+index 00000000..76f9746d
+--- /dev/null
++++ b/poc/inventory.mjs
+@@ -0,0 +1,26 @@
++import { createHash } from 'node:crypto';
++import { lstat, readdir, readFile, readlink } from 'node:fs/promises';
++import { join, resolve } from 'node:path';
++
++const [root, ...paths] = process.argv.slice(2);
++const inventory = [];
++async function collect(path) {
++  const entry = join(root, path);
++  const stat = await lstat(entry);
++  const mode = stat.mode & 0o777;
++  if (stat.isSymbolicLink()) {
++    inventory.push({ path, mode, link: await readlink(entry) });
++  } else if (stat.isDirectory()) {
++    inventory.push({ path, mode, directory: true });
++    for (const name of (await readdir(entry)).sort()) await collect(join(path, name));
++  } else {
++    const sha256 = createHash('sha256').update(await readFile(entry)).digest('hex');
++    inventory.push({ path, mode, size: stat.size, sha256 });
++  }
++}
++for (const path of paths.sort()) {
++  const absolute = resolve(root, path);
++  if (absolute !== resolve(root) && !absolute.startsWith(`${resolve(root)}/`)) throw new Error(`Outside inventory root: ${path}`);
++  await collect(path);
++}
++console.log(JSON.stringify(inventory, null, 2));
+diff --git a/poc/run.sh b/poc/run.sh
+new file mode 100755
+index 00000000..b1f62d2d
+--- /dev/null
++++ b/poc/run.sh
+@@ -0,0 +1,117 @@
++#!/usr/bin/env bash
++set -euo pipefail
++repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
++run=${1:?Usage: bash poc/run.sh /absolute/empty/work-directory-sharing-a-parent-with-the-theme}
++[[ $run = /* && ! -e $run ]]
++mkdir -p "$run"
++export ASTRO_TELEMETRY_DISABLED=1
++export NODE_USE_ENV_PROXY=1
++export npm_config_registry=${npm_config_registry:-https://registry.npmjs.org}
++
++logged() {
++  local log=$1
++  shift
++  printf '%q ' "$@" | tee "$run/$log.command"
++  printf '\n' | tee -a "$run/$log.command"
++  /usr/bin/time -f 'elapsed=%e exit=%x' "$@" 2>&1 | tee "$run/$log.log"
++}
++
++(cd "$repo" && npm pack --ignore-scripts --json --pack-destination "$run") > "$run/package.json"
++artifact="$run/$(node -p 'require(process.argv[1])[0].filename' "$run/package.json")"
++sha256sum "$artifact" > "$run/package.sha256"
++version=$(node -p 'require(process.argv[1])[0].version' "$run/package.json")
++upgrade_version=${version%.*}.1
++mkdir "$run/upgrade-source"
++tar -xzf "$artifact" --strip-components=1 -C "$run/upgrade-source"
++(cd "$run/upgrade-source" && npm version "$upgrade_version" --no-git-tag-version &&
++  npm pack --ignore-scripts --json --pack-destination "$run" > "$run/upgrade-package.json")
++upgrade_artifact="$run/$(node -p 'require(process.argv[1])[0].filename' "$run/upgrade-package.json")"
++sha256sum "$upgrade_artifact" > "$run/upgrade-package.sha256"
++
++install=(npm install --legacy-peer-deps --prefer-offline --fetch-retries=0 --no-save --no-audit --no-fund)
++site_inventory() {
++  node "$repo/poc/inventory.mjs" "$site" astro.config.mjs content package.json public site.json src > "$1"
++}
++theme_inventory() {
++  node "$repo/poc/inventory.mjs" "$package" "${theme_files[@]}" > "$1"
++}
++verify_unchanged() {
++  site_inventory "$run/$1-site-after.json"
++  theme_inventory "$run/$1-theme-after.json"
++  cmp "$run/$mode-site-before.json" "$run/$1-site-after.json"
++  cmp "$2" "$run/$1-theme-after.json"
++}
++serve() {
++  local label=$1
++  shift
++  port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
++  url="http://127.0.0.1:$port/"
++  printf '%q ' "$@" "$port" > "$run/$label-server.command"
++  (cd "$site" && exec "$@" "$port") > "$run/$label-server.log" 2>&1 &
++  server=$!
++  trap 'kill "$server" 2>/dev/null || true' EXIT
++  # Astro dev cold start measured 19.6 s; budget must cover slow dependency re-optimization.
++  curl --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 180 --max-time 60 -fsS "$url" -o /dev/null
++}
++stop() {
++  kill "$server"
++  wait "$server" || true
++  trap - EXIT
++}
++assert_rss_version() {
++  curl -fsS "${url}rss.xml" | python3 -c 'import sys, xml.etree.ElementTree as ET; version = ET.parse(sys.stdin).findtext("channel/templateThemeVersion"); print(version); assert version == sys.argv[1]' "$1"
++}
++
++for mode in linked packed; do
++  site="$run/$mode"
++  mkdir "$site"
++  cp -a "$repo/poc/site/." "$site/"
++  site_inventory "$run/$mode-site-before.json"
++  target=$repo
++  [[ $mode == linked ]] || target=$artifact
++  (cd "$site" && logged "$mode-install" "${install[@]}" "$target")
++  (cd "$site" && npm ls --all --json > "$run/$mode-dependencies.json" 2> "$run/$mode-dependencies.log") || true
++  package=$(realpath "$site/node_modules/firefly")
++  if [[ $mode == linked ]]; then
++    [[ -L "$site/node_modules/firefly" && $package == "$repo" ]]
++    theme_files=(firefly.config.mjs package.json public src svelte.config.js theme.mjs)
++  else
++    [[ ! -L "$site/node_modules/firefly" && $package == "$site/node_modules/firefly" ]]
++    theme_files=(.)
++  fi
++  printf '%s\n' "$package" > "$run/$mode-resolved-path.txt"
++  theme_inventory "$run/$mode-theme-before.json"
++  for temperature in cold warm; do
++    (cd "$site" && logged "$mode-build-$temperature" npm run build)
++    verify_unchanged "$mode-build-$temperature" "$run/$mode-theme-before.json"
++  done
++  serve "$mode" python3 -m http.server --bind 127.0.0.1 --directory "$site/dist"
++  logged "$mode-browser" node "$repo/poc/browser.mjs" "$url" "$run" "$mode"
++  assert_rss_version "$version" > "$run/$mode-rss-version.txt"
++  stop
++  verify_unchanged "$mode-preview" "$run/$mode-theme-before.json"
++  # --ignore-lock also disables Astro's agent-detected auto-backgrounding of `dev`.
++  serve "$mode-dev" node_modules/.bin/astro dev --host 127.0.0.1 --ignore-lock --port
++  logged "$mode-dev-browser" node "$repo/poc/browser.mjs" "$url" "$run" dev
++  stop
++  verify_unchanged "$mode-dev" "$run/$mode-theme-before.json"
++  if [[ $mode == packed ]]; then
++
++    for phase in upgrade rollback; do
++      target=$upgrade_artifact expected=$upgrade_version
++      if [[ $phase == rollback ]]; then target=$artifact expected=$version; fi
++      (cd "$site" && logged "$phase-install" "${install[@]}" "$target")
++      [[ ! -L "$site/node_modules/firefly" && $(realpath "$site/node_modules/firefly") == "$package" ]]
++      theme_inventory "$run/$phase-theme-before.json"
++      site_inventory "$run/$phase-site-before.json"
++      cmp "$run/packed-site-before.json" "$run/$phase-site-before.json"
++      (cd "$site" && logged "$phase-build" npm run build)
++      serve "$phase" python3 -m http.server --bind 127.0.0.1 --directory "$site/dist"
++      assert_rss_version "$expected" > "$run/$phase-rss-version.txt"
++      stop
++      verify_unchanged "$phase" "$run/$phase-theme-before.json"
++    done
++    cmp "$run/packed-theme-before.json" "$run/rollback-theme-before.json"
++  fi
++done
++cmp "$run/linked-site-before.json" "$run/packed-site-before.json"
+diff --git a/poc/site/astro.config.mjs b/poc/site/astro.config.mjs
+new file mode 100644
+index 00000000..9a0eea93
+--- /dev/null
++++ b/poc/site/astro.config.mjs
+@@ -0,0 +1,10 @@
++import firefly from "firefly";
++import site from "./site.json" with { type: "json" };
++
++export default await firefly({
++  site,
++  overrides: {
++    MainGridLayout: new URL("./src/overrides/MainGridLayout.astro", import.meta.url),
++    Footer: new URL("./src/overrides/Footer.astro", import.meta.url),
++  },
++});
+diff --git a/poc/site/content/posts/draft.md b/poc/site/content/posts/draft.md
+new file mode 100644
+index 00000000..87a7c6d1
+--- /dev/null
++++ b/poc/site/content/posts/draft.md
+@@ -0,0 +1,7 @@
++---
++title: Private Draft Probe
++published: 2025-05-11
++draft: true
++---
++
++Draftonlyterm appears in development.
+diff --git a/poc/site/content/posts/field/Aurora.md b/poc/site/content/posts/field/Aurora.md
+new file mode 100644
+index 00000000..7b63ba89
+--- /dev/null
++++ b/poc/site/content/posts/field/Aurora.md
+@@ -0,0 +1,16 @@
++---
++title: Aurora Field Notes
++published: 2025-05-09
++updated: 2025-06-01
++tags: [observations, optics]
++category: Field work
++lang: en
++series: ' Case studies '
++seriesOrder: 2
++---
++
++# Field observations
++
++Auroraverifiable is the Pagefind search term used by this fixture.
++
++![Local Markdown prism](./prism.png)
+diff --git a/poc/site/content/posts/field/Note.astro b/poc/site/content/posts/field/Note.astro
+new file mode 100644
+index 00000000..94ec4591
+--- /dev/null
++++ b/poc/site/content/posts/field/Note.astro
+@@ -0,0 +1 @@
++<aside data-mdx-import="active">Site-local MDX import.</aside>
+diff --git a/poc/site/content/posts/field/Prism.mdx b/poc/site/content/posts/field/Prism.mdx
+new file mode 100644
+index 00000000..babb4ca8
+--- /dev/null
++++ b/poc/site/content/posts/field/Prism.mdx
+@@ -0,0 +1,19 @@
++---
++title: Prism Laboratory
++published: 2025-05-10
++slug: manual-id
++series: Case studies
++seriesOrder: 1
++pinned: true
++---
++import { Image } from "astro:assets";
++import prism from "./prism.png";
++import Note from "./Note.astro";
++
++# Laboratory method
++
++Prismverifiable identifies this entry in the default-language search index.
++
++<Note />
++
++<Image src={prism} alt="Imported MDX prism" width={320} />
+diff --git a/poc/site/content/posts/field/prism.png b/poc/site/content/posts/field/prism.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..4890b19f2cc0796730fa3f68e49e238b220e1ccd
+GIT binary patch
+literal 11415
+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
+S0$v(pHgB}s@X(5K>VE)%K5(M|
+
+literal 0
+HcmV?d00001
+
+diff --git a/poc/site/content/posts/field/prism.svg b/poc/site/content/posts/field/prism.svg
+new file mode 100644
+index 00000000..a7527f38
+--- /dev/null
++++ b/poc/site/content/posts/field/prism.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96"><rect width="160" height="96" fill="#242644"/><path d="M80 12 134 80H26Z" fill="#9cdcf4"/></svg>
+diff --git a/poc/site/content/spec/about.md b/poc/site/content/spec/about.md
+new file mode 100644
+index 00000000..4e9f8f28
+--- /dev/null
++++ b/poc/site/content/spec/about.md
+@@ -0,0 +1 @@
++This text lives in the independent collection root.
+diff --git a/poc/site/content/spec/friends.md b/poc/site/content/spec/friends.md
+new file mode 100644
+index 00000000..cf9fd976
+--- /dev/null
++++ b/poc/site/content/spec/friends.md
+@@ -0,0 +1 @@
++The independent site owns the text displayed on its friends page.
+diff --git a/poc/site/content/spec/guestbook.md b/poc/site/content/spec/guestbook.md
+new file mode 100644
+index 00000000..19bf3c46
+--- /dev/null
++++ b/poc/site/content/spec/guestbook.md
+@@ -0,0 +1 @@
++The independent site owns the text displayed on its guestbook page.
+diff --git a/poc/site/package.json b/poc/site/package.json
+new file mode 100644
+index 00000000..5f3df8d5
+--- /dev/null
++++ b/poc/site/package.json
+@@ -0,0 +1,24 @@
++{
++  "name": "firefly-track-b-consumer",
++  "private": true,
++  "type": "module",
++  "scripts": { "dev": "astro dev", "build": "astro build && pagefind --site dist" },
++  "dependencies": {
++    "@astrojs/mdx": "8.1.6",
++    "@astrojs/svelte": "9.1.6",
++    "astro": "7.4.13",
++    "@iconify-json/fa7-brands": "1.2.4",
++    "@iconify-json/fa7-regular": "1.2.3",
++    "@iconify-json/fa7-solid": "1.2.5",
++    "@iconify-json/material-symbols": "1.2.101",
++    "@iconify-json/mdi": "1.2.3",
++    "@iconify-json/mingcute": "1.2.10",
++    "@iconify-json/simple-icons": "1.2.103",
++    "@iconify-json/svg-spinners": "1.2.4",
++    "@swup/astro": "1.8.0",
++    "esbuild": "0.28.2",
++    "pagefind": "1.6.0",
++    "stylus": "0.64.0",
++    "svelte": "5.59.1"
++  }
++}
+diff --git a/poc/site/public/anime-list.json b/poc/site/public/anime-list.json
+new file mode 100644
+index 00000000..63990299
+--- /dev/null
++++ b/poc/site/public/anime-list.json
+@@ -0,0 +1 @@
++{"items":[],"trackBAsset":true}
+diff --git a/poc/site/site.json b/poc/site/site.json
+new file mode 100644
+index 00000000..bbab6ba3
+--- /dev/null
++++ b/poc/site/site.json
+@@ -0,0 +1,4 @@
++{
++  "title": "Independent Firefly Site",
++  "site_url": "https://track-b.example/"
++}
+diff --git a/poc/site/src/config/FooterConfig.html b/poc/site/src/config/FooterConfig.html
+new file mode 100644
+index 00000000..00f6eb0e
+--- /dev/null
++++ b/poc/site/src/config/FooterConfig.html
+@@ -0,0 +1 @@
++<small id="site-data">Independently owned footer data</small>
+diff --git a/poc/site/src/content.config.ts b/poc/site/src/content.config.ts
+new file mode 100644
+index 00000000..c4e2f153
+--- /dev/null
++++ b/poc/site/src/content.config.ts
+@@ -0,0 +1,3 @@
++import { defineFireflyCollections, type FireflyCollections } from "firefly/collections";
++
++export const collections: FireflyCollections = defineFireflyCollections("./content");
+diff --git a/poc/site/src/overrides/Footer.astro b/poc/site/src/overrides/Footer.astro
+new file mode 100644
+index 00000000..bd07b0c6
+--- /dev/null
++++ b/poc/site/src/overrides/Footer.astro
+@@ -0,0 +1,4 @@
++---
++import DefaultFooter from "firefly/Footer.astro";
++---
++<div data-site-footer="active"><DefaultFooter /></div>
+diff --git a/poc/site/src/overrides/MainGridLayout.astro b/poc/site/src/overrides/MainGridLayout.astro
+new file mode 100644
+index 00000000..5247a874
+--- /dev/null
++++ b/poc/site/src/overrides/MainGridLayout.astro
+@@ -0,0 +1,8 @@
++---
++import DefaultLayout from "firefly/MainGridLayout.astro";
++---
++<DefaultLayout {...Astro.props}>
++  <slot slot="head" name="head" />
++  <span hidden data-site-layout="active"></span>
++  <slot />
++</DefaultLayout>
+diff --git a/poc/site/src/pages/site-probe.astro b/poc/site/src/pages/site-probe.astro
+new file mode 100644
+index 00000000..675cc3ce
+--- /dev/null
++++ b/poc/site/src/pages/site-probe.astro
+@@ -0,0 +1,3 @@
++---
++---
++<h1>Independent site route</h1>
+diff --git a/src/components/widget/SiteInfo.astro b/src/components/widget/SiteInfo.astro
+index 26e31df1..2536ec5d 100644
+--- a/src/components/widget/SiteInfo.astro
++++ b/src/components/widget/SiteInfo.astro
+@@ -1,5 +1,4 @@
+ ---
+-import { readFileSync } from "node:fs";
+ import { createRequire } from "node:module";
+ import { Icon } from "astro-icon/components";
+ import ci from "ci-info";
+@@ -10,6 +9,7 @@ import { i18n } from "@/i18n/translation";
+ import type { WidgetComponentConfig } from "@/types/config";
+ import { detectBuildPlatform } from "@/utils/build-platform";
+ import { formatDateI18nWithTime } from "@/utils/date-utils";
++import pkg from "../../../package.json";
+ 
+ interface Props {
+ 	class?: string;
+@@ -23,14 +23,7 @@ const showTitle = widgetConfig?.showTitle !== false;
+ 
+ // ---- 构建时收集版本和环境信息 ----
+ 
+-// 博客版本（从 package.json 读取）
+-let blogVersion = "unknown";
+-try {
+-	const pkg = JSON.parse(
+-		readFileSync(new URL("../../../package.json", import.meta.url), "utf-8"),
+-	);
+-	blogVersion = pkg.version || "Firefly unknown";
+-} catch {}
++const blogVersion = pkg.version;
+ 
+ // Astro 版本（从已安装的 astro 包读取）
+ let astroVersion = "unknown";
+diff --git a/src/config/siteConfig.ts b/src/config/siteConfig.ts
+index c69cc9e4..dd7149ed 100644
+--- a/src/config/siteConfig.ts
++++ b/src/config/siteConfig.ts
+@@ -40,6 +40,8 @@ const pages = resolvePageToggles({
+ 	sponsor: true,
+ });
+ 
++declare const __FIREFLY_SITE__: Pick<Partial<SiteConfig>, "title" | "subtitle" | "site_url"> | undefined;
++
+ export const siteConfig: SiteConfig = {
+ 	// 站点标题
+ 	title: "Firefly",
+@@ -362,4 +364,5 @@ export const siteConfig: SiteConfig = {
+ 
+ 	// 页面开关配置，在本配置文件顶部pages定义
+ 	pages,
++	...(typeof __FIREFLY_SITE__ === "undefined" ? {} : __FIREFLY_SITE__),
+ };
+diff --git a/src/content.config.ts b/src/content.config.ts
+index e699d49d..58c1776d 100644
+--- a/src/content.config.ts
++++ b/src/content.config.ts
+@@ -1,143 +1,3 @@
+-import { defineCollection } from "astro:content";
+-import type { CollectionConfig } from "astro/content/config";
+-import { glob } from "astro/loaders";
+-import { type ZodType, z } from "astro/zod";
++import { defineFireflyCollections, type FireflyCollections } from "./firefly-collections";
+ 
+-type PostData = {
+-	title: string;
+-	published: Date;
+-	updated?: Date;
+-	draft: boolean;
+-	description: string;
+-	image: string;
+-	tags: string[];
+-	category: string | null;
+-	lang: string;
+-	pinned: boolean;
+-	author: string;
+-	sourceLink: string;
+-	licenseName: string;
+-	licenseUrl: string;
+-	comment: boolean;
+-	password: string;
+-	passwordHint: string;
+-	series: string;
+-	seriesOrder?: number;
+-	prevTitle: string;
+-	prevSlug: string;
+-	nextTitle: string;
+-	nextSlug: string;
+-};
+-
+-type DynamicData = {
+-	published: Date;
+-	pinned: boolean;
+-	location: string;
+-};
+-
+-type ProjectLink = {
+-	label: string;
+-	icon: string;
+-	value: string;
+-};
+-
+-type ProjectData = {
+-	title: string;
+-	published: Date;
+-	draft: boolean;
+-	order?: number;
+-	description: string;
+-	image: string;
+-	tags: string[];
+-	link: ProjectLink[];
+-	status: string;
+-	lang: string;
+-};
+-
+-type ContentCollection<T> = CollectionConfig<
+-	ZodType<T>,
+-	ReturnType<typeof glob>
+->;
+-
+-const postsCollection: ContentCollection<PostData> = defineCollection({
+-	loader: glob({ pattern: "**/*.{md,mdx}", base: "./src/content/posts" }),
+-	schema: z.object({
+-		title: z.string(),
+-		published: z.date(),
+-		updated: z.date().optional(),
+-		draft: z.boolean().optional().default(false),
+-		description: z.string().optional().default(""),
+-		image: z.string().optional().default(""),
+-		tags: z.array(z.string()).optional().default([]),
+-		category: z.string().optional().nullable().default(""),
+-		lang: z.string().optional().default(""),
+-		pinned: z.boolean().optional().default(false),
+-		author: z.string().optional().default(""),
+-		sourceLink: z.string().optional().default(""),
+-		licenseName: z.string().optional().default(""),
+-		licenseUrl: z.string().optional().default(""),
+-		comment: z.boolean().optional().default(true),
+-		password: z.string().optional().default(""),
+-		passwordHint: z.string().optional().default(""),
+-		series: z.string().optional().default(""),
+-		seriesOrder: z.number().optional(),
+-
+-		/* For internal use */
+-		prevTitle: z.string().default(""),
+-		prevSlug: z.string().default(""),
+-		nextTitle: z.string().default(""),
+-		nextSlug: z.string().default(""),
+-	}),
+-});
+-
+-const specCollection: ContentCollection<Record<string, never>> =
+-	defineCollection({
+-		loader: glob({ pattern: "**/*.{md,mdx}", base: "./src/content/spec" }),
+-		schema: z.object({}),
+-	});
+-
+-const dynamicCollection: ContentCollection<DynamicData> = defineCollection({
+-	loader: glob({ pattern: "**/*.md", base: "./src/content/dynamic" }),
+-	schema: z.object({
+-		published: z.date(),
+-		pinned: z.boolean().optional().default(false),
+-		location: z.string().optional().default(""),
+-	}),
+-});
+-
+-const projectsCollection: ContentCollection<ProjectData> = defineCollection({
+-	loader: glob({ pattern: "**/*.{md,mdx}", base: "./src/content/projects" }),
+-	schema: z.object({
+-		title: z.string(),
+-		published: z.date(),
+-		draft: z.boolean().optional().default(false),
+-		order: z.number().optional(),
+-		description: z.string().optional().default(""),
+-		image: z.string().optional().default(""),
+-		tags: z.array(z.string()).optional().default([]),
+-		link: z
+-			.array(
+-				z.object({
+-					label: z.string(),
+-					icon: z.string().optional().default(""),
+-					value: z.string(),
+-				}),
+-			)
+-			.optional()
+-			.default([]),
+-		status: z.string().optional().default(""),
+-		lang: z.string().optional().default(""),
+-	}),
+-});
+-
+-export const collections: {
+-	dynamic: typeof dynamicCollection;
+-	posts: typeof postsCollection;
+-	spec: typeof specCollection;
+-	projects: typeof projectsCollection;
+-} = {
+-	dynamic: dynamicCollection,
+-	posts: postsCollection,
+-	spec: specCollection,
+-	projects: projectsCollection,
+-};
++export const collections: FireflyCollections = defineFireflyCollections();
+diff --git a/src/firefly-collections.ts b/src/firefly-collections.ts
+new file mode 100644
+index 00000000..c3e2e5c6
+--- /dev/null
++++ b/src/firefly-collections.ts
+@@ -0,0 +1,147 @@
++import { defineCollection } from "astro:content";
++import type { CollectionConfig } from "astro/content/config";
++import { glob } from "astro/loaders";
++import { type ZodType, z } from "astro/zod";
++
++type PostData = {
++	title: string;
++	published: Date;
++	updated?: Date;
++	draft: boolean;
++	description: string;
++	image: string;
++	tags: string[];
++	category: string | null;
++	lang: string;
++	pinned: boolean;
++	author: string;
++	sourceLink: string;
++	licenseName: string;
++	licenseUrl: string;
++	comment: boolean;
++	password: string;
++	passwordHint: string;
++	series: string;
++	seriesOrder?: number;
++	prevTitle: string;
++	prevSlug: string;
++	nextTitle: string;
++	nextSlug: string;
++};
++
++type DynamicData = {
++	published: Date;
++	pinned: boolean;
++	location: string;
++};
++
++type ProjectLink = {
++	label: string;
++	icon: string;
++	value: string;
++};
++
++type ProjectData = {
++	title: string;
++	published: Date;
++	draft: boolean;
++	order?: number;
++	description: string;
++	image: string;
++	tags: string[];
++	link: ProjectLink[];
++	status: string;
++	lang: string;
++};
++
++type ContentCollection<T> = CollectionConfig<
++	ZodType<T>,
++	ReturnType<typeof glob>
++>;
++
++export interface FireflyCollections {
++	dynamic: ContentCollection<DynamicData>;
++	posts: ContentCollection<PostData>;
++	spec: ContentCollection<Record<string, never>>;
++	projects: ContentCollection<ProjectData>;
++}
++
++export function defineFireflyCollections(contentRoot = "./src/content"): FireflyCollections {
++const postsCollection: ContentCollection<PostData> = defineCollection({
++	loader: glob({ pattern: "**/*.{md,mdx}", base: `${contentRoot}/posts` }),
++	schema: z.object({
++		title: z.string(),
++		published: z.date(),
++		updated: z.date().optional(),
++		draft: z.boolean().optional().default(false),
++		description: z.string().optional().default(""),
++		image: z.string().optional().default(""),
++		tags: z.array(z.string()).optional().default([]),
++		category: z.string().optional().nullable().default(""),
++		lang: z.string().optional().default(""),
++		pinned: z.boolean().optional().default(false),
++		author: z.string().optional().default(""),
++		sourceLink: z.string().optional().default(""),
++		licenseName: z.string().optional().default(""),
++		licenseUrl: z.string().optional().default(""),
++		comment: z.boolean().optional().default(true),
++		password: z.string().optional().default(""),
++		passwordHint: z.string().optional().default(""),
++		series: z.string().optional().default(""),
++		seriesOrder: z.number().optional(),
++
++		/* For internal use */
++		prevTitle: z.string().default(""),
++		prevSlug: z.string().default(""),
++		nextTitle: z.string().default(""),
++		nextSlug: z.string().default(""),
++	}),
++});
++
++const specCollection: ContentCollection<Record<string, never>> =
++	defineCollection({
++		loader: glob({ pattern: "**/*.{md,mdx}", base: `${contentRoot}/spec` }),
++		schema: z.object({}),
++	});
++
++const dynamicCollection: ContentCollection<DynamicData> = defineCollection({
++	loader: glob({ pattern: "**/*.md", base: `${contentRoot}/dynamic` }),
++	schema: z.object({
++		published: z.date(),
++		pinned: z.boolean().optional().default(false),
++		location: z.string().optional().default(""),
++	}),
++});
++
++const projectsCollection: ContentCollection<ProjectData> = defineCollection({
++	loader: glob({ pattern: "**/*.{md,mdx}", base: `${contentRoot}/projects` }),
++	schema: z.object({
++		title: z.string(),
++		published: z.date(),
++		draft: z.boolean().optional().default(false),
++		order: z.number().optional(),
++		description: z.string().optional().default(""),
++		image: z.string().optional().default(""),
++		tags: z.array(z.string()).optional().default([]),
++		link: z
++			.array(
++				z.object({
++					label: z.string(),
++					icon: z.string().optional().default(""),
++					value: z.string(),
++				}),
++			)
++			.optional()
++			.default([]),
++		status: z.string().optional().default(""),
++		lang: z.string().optional().default(""),
++	}),
++});
++
++return {
++	dynamic: dynamicCollection,
++	posts: postsCollection,
++	spec: specCollection,
++	projects: projectsCollection,
++};
++}
+diff --git a/src/pages/og/[...slug].ts b/src/pages/og/[...slug].ts
+index d8a90589..b5142895 100644
+--- a/src/pages/og/[...slug].ts
++++ b/src/pages/og/[...slug].ts
+@@ -3,7 +3,6 @@ import { getCollection } from "astro:content";
+ import * as fs from "node:fs";
+ import type { APIContext, GetStaticPaths } from "astro";
+ import type { FontDetails } from "takumi-js";
+-import { ImageResponse } from "takumi-js/response";
+ import { profileConfig } from "@/config/profileConfig";
+ import { siteConfig } from "@/config/siteConfig";
+ import { removeFileExtension } from "@/utils/url-utils";
+@@ -32,14 +31,15 @@ export const getStaticPaths: GetStaticPaths = async () => {
+ // 该包把 CJK 按 unicode-range 切成百余个分片，Takumi 用 subsetOf + subsetRank 把它们
+ // 组织成同一个逻辑家族（font-family: subsetOf 会展开到全部分片）。
+ const OG_FONT_FAMILY = "Noto Sans SC";
+-const OG_FONT_DIR = "node_modules/@fontsource-variable/noto-sans-sc";
++declare const __FIREFLY_OG_FONT_DIR__: string;
++declare const __FIREFLY_OG_RENDERER__: string;
+ let ogFonts: FontDetails[] | undefined;
+ 
+ const loadOgFonts = (): FontDetails[] => {
+ 	if (ogFonts) return ogFonts;
+ 
+ 	const unicodeRanges: Record<string, string> = JSON.parse(
+-		fs.readFileSync(`${OG_FONT_DIR}/unicode.json`, "utf-8"),
++		fs.readFileSync(`${__FIREFLY_OG_FONT_DIR__}/unicode.json`, "utf-8"),
+ 	);
+ 
+ 	const fonts: FontDetails[] = Object.entries(unicodeRanges).map(
+@@ -54,7 +54,7 @@ const loadOgFonts = (): FontDetails[] => {
+ 			return {
+ 				name,
+ 				data: fs.readFileSync(
+-					`${OG_FONT_DIR}/files/noto-sans-sc-${name}-wght-normal.woff2`,
++					`${__FIREFLY_OG_FONT_DIR__}/files/noto-sans-sc-${name}-wght-normal.woff2`,
+ 				),
+ 				subsetOf: OG_FONT_FAMILY,
+ 				subsetRank: starts.length > 0 ? Math.min(...starts) : 0,
+@@ -240,6 +240,10 @@ export async function GET({
+ 	});
+ 
+ 	const description = post.data.description;
++	// Keep Takumi's native binding resolution relative to the installed renderer.
++	const { ImageResponse }: typeof import("takumi-js/response") = await import(
++		/* @vite-ignore */ __FIREFLY_OG_RENDERER__
++	);
+ 
+ 	return new ImageResponse(
+ 		{
+diff --git a/src/plugins/rehype-diagram-panzoom.mjs b/src/plugins/rehype-diagram-panzoom.mjs
+index 50bc9687..bd840b5e 100644
+--- a/src/plugins/rehype-diagram-panzoom.mjs
++++ b/src/plugins/rehype-diagram-panzoom.mjs
+@@ -1,8 +1,10 @@
++import { readFileSync } from "node:fs";
+ import { h } from "hastscript";
+ import { visit } from "unist-util-visit";
+-import clientScript from "./diagram-panzoom-script.js?raw";
+ import { DIAGRAM_CONTAINER } from "./utils/diagramConstants.js";
+ 
++const clientScript = readFileSync(new URL("./diagram-panzoom-script.js", import.meta.url), "utf8");
++
+ /** 已注入脚本的 tree 集合，避免同一 tree 多次注入 */
+ const injectedTrees = new WeakSet();
+ 
+diff --git a/src/plugins/rehype-plantuml.mjs b/src/plugins/rehype-plantuml.mjs
+index 73de4b00..7e05138d 100644
+--- a/src/plugins/rehype-plantuml.mjs
++++ b/src/plugins/rehype-plantuml.mjs
+@@ -1,6 +1,6 @@
++import { readFileSync } from "node:fs";
+ import { h } from "hastscript";
+ import { visit } from "unist-util-visit";
+-import plantumlThemeScript from "./plantuml-theme-switch.js?raw";
+ import {
+ 	DIAGRAM_CONTAINER,
+ 	DIAGRAM_WRAPPER,
+@@ -10,6 +10,8 @@ import {
+ } from "./utils/diagramConstants.js";
+ import { extractText } from "./utils/extractText.js";
+ 
++const plantumlThemeScript = readFileSync(new URL("./plantuml-theme-switch.js", import.meta.url), "utf8");
++
+ /**
+  * 生成当前 HAST 节点的随机 id，避免同一页多个图表冲突。
+  *
+diff --git a/src/styles/main.css b/src/styles/main.css
+index e538f4ad..2111b713 100644
+--- a/src/styles/main.css
++++ b/src/styles/main.css
+@@ -1,4 +1,5 @@
+ @import 'tailwindcss';
++@source '../';
+ @import './layout-styles.css';
+ @import './navbar.css';
+ @import './banner-title.css';
+diff --git a/src/utils/schema-image.ts b/src/utils/schema-image.ts
+index b3b782c3..9998490e 100644
+--- a/src/utils/schema-image.ts
++++ b/src/utils/schema-image.ts
+@@ -9,7 +9,7 @@ import { url } from "./url-utils";
+ // 本模块只被服务端 .astro 组件导入（构建期），不要被客户端 .svelte 引用，
+ // 否则会把 import.meta.glob（Vite 构建期特性）连带进客户端 bundle。
+ const projectImages = import.meta.glob<ImageMetadata>(
+-	"/src/**/*.{png,jpg,jpeg,webp,avif,gif,svg}",
++	"../**/*.{png,jpg,jpeg,webp,avif,gif,svg}",
+ 	{ import: "default" },
+ );
+ 
+@@ -22,11 +22,11 @@ export async function loadLocalImage(
+ 	const full = path
+ 		.normalize(path.join(basePath || "", rel))
+ 		.replace(/\\/g, "/");
+-	const key = `/src/${full}`;
++	const key = `../${full}`;
+ 	const loader = projectImages[key];
+ 	if (!loader) {
+ 		console.error(
+-			`[schema-image] 图片资源未找到: ${key}（src="${src}", basePath="${basePath}"）`,
++			`[schema-image] 图片资源未找到: ${full}（src="${src}", basePath="${basePath}"）`,
+ 		);
+ 		return null;
+ 	}
+diff --git a/theme.mjs b/theme.mjs
+new file mode 100644
+index 00000000..92d28a37
+--- /dev/null
++++ b/theme.mjs
+@@ -0,0 +1,62 @@
++import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
++import { join } from "node:path";
++import { fileURLToPath } from "node:url";
++import { tsImport } from "tsx/esm/api";
++
++const theme = fileURLToPath(new URL(".", import.meta.url));
++const src = join(theme, "src");
++const pages = new URL("./src/pages/", import.meta.url);
++
++export default async function firefly({ site = {}, overrides = {} } = {}) {
++	const { createFireflyConfig } = await tsImport("./firefly.config.mjs", import.meta.url);
++	const config = createFireflyConfig({ site, siteMode: true });
++	const overrideAliases = [
++		["@/layouts/MainGridLayout.astro", overrides.MainGridLayout],
++		["@layouts/MainGridLayout.astro", overrides.MainGridLayout],
++		["@components/layout/Footer.astro", overrides.Footer],
++	].flatMap(([find, replacement]) => replacement ? [{ find, replacement: fileURLToPath(replacement) }] : []);
++	const themeAliases = [
++		["@", ""], ["@components", "components"], ["@assets", "assets"],
++		["@constants", "constants"], ["@utils", "utils"], ["@i18n", "i18n"], ["@layouts", "layouts"],
++	].map(([find, dir]) => ({ find, replacement: join(src, dir) }));
++
++	return {
++		...config,
++		integrations: [
++			{
++				name: "firefly:package",
++				hooks: {
++					"astro:config:setup": ({ config, injectRoute, updateConfig }) => {
++						const publicDir = new URL("firefly-public/", config.cacheDir);
++						rmSync(publicDir, { recursive: true, force: true });
++						mkdirSync(publicDir, { recursive: true });
++						cpSync(join(theme, "public"), publicDir, { recursive: true });
++						if (existsSync(config.publicDir)) cpSync(config.publicDir, publicDir, { recursive: true });
++						updateConfig({ publicDir });
++
++						for (const page of readdirSync(pages, { recursive: true }).sort()) {
++							if (!/\.(astro|ts)$/.test(page)) continue;
++							const path = page.replaceAll("\\", "/").replace(/\.(astro|ts)$/, "");
++							const pattern = `/${path}`.replace(/\/index$/, "/");
++							injectRoute({ pattern, entrypoint: new URL(page.replaceAll("\\", "/"), pages) });
++						}
++					},
++				},
++			},
++			...config.integrations,
++		],
++		vite: {
++			...config.vite,
++			define: { ...config.vite.define, __FIREFLY_SITE__: JSON.stringify(site) },
++			resolve: {
++				alias: [
++					...overrideAliases,
++					...themeAliases,
++					...Object.entries(config.vite.resolve.alias).map(([find, replacement]) => ({ find, replacement })),
++				],
++			},
++			ssr: { noExternal: ["firefly"] },
++			server: { ...config.vite.server, fs: { allow: [process.cwd(), theme] } },
++		},
++	};
++}
